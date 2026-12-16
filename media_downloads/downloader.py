@@ -8,7 +8,7 @@ from typing import Protocol
 import yt_dlp
 from yt_dlp.networking.impersonate import ImpersonateTarget
 
-from .urls import Platform, classify_url
+from .urls import Platform, canonical_instagram_share_url, classify_url
 
 logger = logging.getLogger(__name__)
 YOUTUBE_MAX_DURATION_SECONDS = 10 * 60
@@ -79,6 +79,21 @@ class YtDlpExtractor:
         self._size_limit = f"{max_file_size_bytes // (1024 * 1024)}M"
 
     def extract(self, url: str, output_directory: Path) -> list[Path]:
+        canonical_url = canonical_instagram_share_url(url)
+        try:
+            return self._extract_candidate(url, output_directory)
+        except NoMediaError:
+            raise
+        except DownloadError:
+            if canonical_url is None:
+                raise
+            logger.info(
+                "Retrying the Instagram share link with its canonical URL: %s",
+                _loggable_url(canonical_url),
+            )
+            return self._extract_candidate(canonical_url, output_directory)
+
+    def _extract_candidate(self, url: str, output_directory: Path) -> list[Path]:
         logger.info(
             "yt-dlp starting public media extraction for %s", _loggable_url(url)
         )
