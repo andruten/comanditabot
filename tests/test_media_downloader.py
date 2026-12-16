@@ -425,3 +425,123 @@ def test_extractor_uses_chrome_impersonation_only_for_x(
     )
 
     assert options.get("impersonate") == impersonate
+
+
+def test_extractor_retries_instagram_share_links_with_the_canonical_url(
+    monkeypatch, tmp_path
+):
+    requested_urls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, settings):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return None
+
+        def extract_info(self, url, download):
+            requested_urls.append(url)
+            if url.endswith("/share/KfTad7tQC"):
+                raise yt_dlp.utils.DownloadError("Unsupported URL")
+
+    monkeypatch.setattr("media_downloads.downloader.yt_dlp.YoutubeDL", FakeYoutubeDL)
+
+    YtDlpExtractor(youtube_pot_provider_url=None, max_file_size_bytes=45 * MIB).extract(
+        "https://www.instagram.com/share/KfTad7tQC", tmp_path
+    )
+
+    assert requested_urls == [
+        "https://www.instagram.com/share/KfTad7tQC",
+        "https://www.instagram.com/p/KfTad7tQC/",
+    ]
+
+
+def test_extractor_does_not_retry_instagram_share_links_without_media(
+    monkeypatch, tmp_path
+):
+    requested_urls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, settings):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return None
+
+        def extract_info(self, url, download):
+            requested_urls.append(url)
+            raise yt_dlp.utils.DownloadError("There is no video in this post")
+
+    monkeypatch.setattr("media_downloads.downloader.yt_dlp.YoutubeDL", FakeYoutubeDL)
+
+    with pytest.raises(NoMediaError):
+        YtDlpExtractor(
+            youtube_pot_provider_url=None, max_file_size_bytes=45 * MIB
+        ).extract("https://www.instagram.com/share/KfTad7tQC", tmp_path)
+
+    assert requested_urls == ["https://www.instagram.com/share/KfTad7tQC"]
+
+
+def test_extractor_does_not_retry_non_share_urls(monkeypatch, tmp_path):
+    requested_urls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, settings):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return None
+
+        def extract_info(self, url, download):
+            requested_urls.append(url)
+            raise yt_dlp.utils.DownloadError("Sign in to confirm you're not a bot")
+
+    monkeypatch.setattr("media_downloads.downloader.yt_dlp.YoutubeDL", FakeYoutubeDL)
+
+    with pytest.raises(DownloadError):
+        YtDlpExtractor(
+            youtube_pot_provider_url=None, max_file_size_bytes=45 * MIB
+        ).extract("https://instagram.com/p/example", tmp_path)
+
+    assert requested_urls == ["https://instagram.com/p/example"]
+
+
+def test_extractor_reports_failure_when_the_canonical_retry_also_fails(
+    monkeypatch, tmp_path
+):
+    requested_urls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, settings):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return None
+
+        def extract_info(self, url, download):
+            requested_urls.append(url)
+            raise yt_dlp.utils.DownloadError("Unsupported URL")
+
+    monkeypatch.setattr("media_downloads.downloader.yt_dlp.YoutubeDL", FakeYoutubeDL)
+
+    with pytest.raises(DownloadError):
+        YtDlpExtractor(
+            youtube_pot_provider_url=None, max_file_size_bytes=45 * MIB
+        ).extract("https://www.instagram.com/share/reel/example", tmp_path)
+
+    assert requested_urls == [
+        "https://www.instagram.com/share/reel/example",
+        "https://www.instagram.com/reel/example/",
+    ]
